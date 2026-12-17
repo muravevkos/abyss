@@ -60,6 +60,8 @@ jobs:
           Copy-Item build-release/Release/abyss_preview.exe dist/abyss_preview.exe
           Copy-Item build-release/ocean.vert.spv dist/ocean.vert.spv
           Copy-Item build-release/ocean.frag.spv dist/ocean.frag.spv
+          Copy-Item build-release/scene.vert.spv dist/scene.vert.spv
+          Copy-Item build-release/scene.frag.spv dist/scene.frag.spv
       - name: Upload Release EXE
         uses: actions/upload-artifact@v4
         with:
