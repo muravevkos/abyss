@@ -77,7 +77,7 @@ class VulkanPresenter {
   check(vkCreateDescriptorSetLayout(device_,&dl,nullptr,&descriptorLayout_),"descriptor layout");
   VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pl.setLayoutCount=1;pl.pSetLayouts=&descriptorLayout_;
   check(vkCreatePipelineLayout(device_,&pl,nullptr,&pipelineLayout_),"pipeline layout");
-  auto vert=readSpirv(ABYSS_VERT_SPV),frag=readSpirv(ABYSS_FRAG_SPV);
+  auto vert=readSpirv("ocean.vert.spv"),frag=readSpirv("ocean.frag.spv");
   VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
   VkShaderModule vs{},fs{};
   sm.codeSize=vert.size()*4;sm.pCode=vert.data();check(vkCreateShaderModule(device_,&sm,nullptr,&vs),"vertex module");
