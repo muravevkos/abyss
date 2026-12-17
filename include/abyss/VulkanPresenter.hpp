@@ -120,14 +120,28 @@ class VulkanPresenter {
  void updateOcean(double t){
   auto mesh=buildOceanMesh(ocean_.evaluate(t));if(!mesh)throw std::runtime_error("Invalid frame mesh");
   upload(vertexMemory_,mesh->vertices.data(),mesh->vertices.size()*sizeof(OceanVertex));
-  // Orthographic world-to-clip projection, elevated camera looking toward +Z.
-  // Column-major matrix: screen X follows world X, screen Y is a tilted Y/Z mix.
+  // Perspective camera near sea level, looking toward the horizon.
+  // Column-major Vulkan projection with Y down in clip space and Z in [0,1].
   Camera camera{};
-  const float extent=130.f,aspect=float(extent_.width)/float(extent_.height);
-  camera.vp[0]=1/(extent*aspect);camera.vp[5]=.5f/extent;camera.vp[9]=-.8660254f/extent;
-  camera.vp[13]=.0f;camera.vp[14]=.0f;camera.vp[15]=1;
-  camera.eye[0]=0;camera.eye[1]=100;camera.eye[2]=-160;camera.eye[3]=1;
-  camera.sun[0]=.34f;camera.sun[1]=.87f;camera.sun[2]=.35f;
+  const float aspect=float(extent_.width)/float(extent_.height);
+  const float f=1.0f/std::tan(55.0f*3.14159265f/360.0f);
+  // View basis: right +X, up (0,0.28,-0.96), forward (0,-0.96,-0.28).
+  // Camera position 3.5m above the ocean, looking mostly across +Z.
+  const float pitch=0.13f,cp=std::cos(pitch),sp=std::sin(pitch);
+  const float nearPlane=0.1f,farPlane=5000.0f;
+  const float zscale=farPlane/(farPlane-nearPlane);
+  // P*V with Vulkan depth, y-flip, and forward +Z in camera coordinates.
+  camera.vp[0]=f/aspect;
+  camera.vp[5]=f*sp;
+  camera.vp[9]=-f*cp;
+  camera.vp[6]=zscale*cp;
+  camera.vp[10]=zscale*sp;
+  camera.vp[14]=-zscale*sp*3.5f-zscale*nearPlane;
+  camera.vp[7]=cp;
+  camera.vp[11]=sp;
+  camera.vp[15]=-sp*3.5f;
+  camera.eye[0]=0;camera.eye[1]=3.5f;camera.eye[2]=0;camera.eye[3]=1;
+  camera.sun[0]=.25f;camera.sun[1]=.9f;camera.sun[2]=.34f;
   upload(uniformMemory_,&camera,sizeof(camera));
  }
  void createSwapchain(){
