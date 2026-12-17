@@ -144,13 +144,13 @@ class VulkanPresenter {
   extent_=caps.currentExtent.width!=UINT32_MAX?caps.currentExtent:VkExtent2D{
    std::clamp(uint32_t(std::max(1,w)),caps.minImageExtent.width,caps.maxImageExtent.width),
    std::clamp(uint32_t(std::max(1,h)),caps.minImageExtent.height,caps.maxImageExtent.height)};
-  if(!(caps.supportedUsageFlags&VK_IMAGE_USAGE_TRANSFER_DST_BIT))throw std::runtime_error("surface does not support transfer-dst swapchain images");
+  if((caps.supportedUsageFlags&(VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))!=(VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))throw std::runtime_error("surface does not support transfer-dst and color-attachment swapchain images");
   uint32_t imageCount=std::max(caps.minImageCount,2u);
   if(caps.maxImageCount)imageCount=std::min(imageCount,caps.maxImageCount);
   VkSwapchainCreateInfoKHR ci{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
   ci.surface=surface_;ci.minImageCount=imageCount;ci.imageFormat=format_;
   ci.imageColorSpace=chosen.colorSpace;ci.imageExtent=extent_;ci.imageArrayLayers=1;
-  ci.imageUsage=VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  ci.imageUsage=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
   ci.imageSharingMode=VK_SHARING_MODE_EXCLUSIVE;
   ci.preTransform=caps.currentTransform;
   ci.compositeAlpha=(caps.supportedCompositeAlpha&VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)?
@@ -176,7 +176,9 @@ class VulkanPresenter {
   int w=0,h=0;glfwGetFramebufferSize(window_,&w,&h);
   if(w==0||h==0)return;
   check(vkDeviceWaitIdle(device_),"wait device idle");
+  const auto previousFormat=format_;
   createSwapchain();
+  if(previousFormat!=format_)throw std::runtime_error("swapchain format changed: graphics pipeline recreation required");
  }
 public:
  VulkanPresenter(VkPhysicalDevice physical,VkDevice device,VkSurfaceKHR surface,VkQueue queue,uint32_t family,GLFWwindow* window):
