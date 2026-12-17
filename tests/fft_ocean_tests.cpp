@@ -28,6 +28,7 @@ int main(){
    require(std::abs(freq[a]-std::conj(freq[b]))<1e-11,"evolved Hermitian");
    energyFreq+=std::norm(freq[a]);
   }
+  require(std::abs(energyFreq-ocean->expectedSpatialVariance())<1e-8*std::max(1.0,energyFreq),"time-invariant spectral energy");
   auto spatial=FftOcean::inverse2D(freq,n);
   double energySpatial=0,mean=0;
   for(auto v:spatial){
@@ -39,6 +40,8 @@ int main(){
   auto frame=ocean->evaluate(time);
   require(frame.height.size()==n*n&&frame.slopeX.size()==n*n,"frame size");
   for(std::size_t i=0;i<n*n;++i){
+   auto normal=FftOcean::normalAt(frame,i%n,i/n);
+   require(normal.y>0&&std::abs(normal.x*normal.x+normal.y*normal.y+normal.z*normal.z-1)<1e-10,"unit upward normals");
    require(std::isfinite(frame.height[i])&&std::isfinite(frame.slopeX[i])&&std::isfinite(frame.slopeZ[i]),"finite");
    require(std::abs(frame.height[i]-spatial[i].real()*n*n)<1e-8,"FFT normalization");
   }
