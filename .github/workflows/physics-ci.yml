@@ -22,3 +22,15 @@ jobs:
         run: cmake --build build --config ${{ matrix.build_type }} --parallel 2
       - name: Run CTest
         run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
+
+  vulkan-build:
+    name: Ubuntu Vulkan compile + SPIR-V
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Vulkan SDK components and GLFW
+        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev glslc libglfw3-dev
+      - name: Configure Vulkan app
+        run: cmake -S . -B build-vulkan -DABYSS_BUILD_APP=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+      - name: Build Vulkan executable and compile shaders
+        run: cmake --build build-vulkan --parallel 2
