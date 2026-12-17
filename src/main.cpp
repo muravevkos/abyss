@@ -1,6 +1,7 @@
 #include "abyss/Ocean.hpp"
 #include "abyss/VulkanPresenter.hpp"
 #include "abyss/FlyCamera.hpp"
+#include "abyss/World.hpp"
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <vulkan/vulkan.h>
@@ -34,6 +35,14 @@ public:
         const auto initial = ocean.sample(0.0, 0.0, glfwGetTime());
         std::cout << "Ocean physics active | origin height: " << initial.position.y << " m\n";
         VulkanPresenter presenter(gpu_, device_, surface_, graphics_, queueFamily_, window_, shaderDirectory_);
+        World world;
+        Transform vessel{};
+        vessel.position={45.0,0.0,120.0};
+        world.create("Vessel spawn",vessel);
+        Transform island{};
+        island.position={-800.0,0.0,1250.0};
+        world.create("Island anchor",island);
+        std::cout << "World initialized | scene entities: " << world.entities().size() << '\\n';
         FlyCamera camera;
         double previous = glfwGetTime();
         std::cout << "Controls: right mouse = look, WASD = move, Space/Q = up/down, Shift = sprint, Ctrl = slow, R = reset, Esc = release mouse\\n";
