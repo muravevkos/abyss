@@ -111,6 +111,17 @@ private:
 int main(int argc, char** argv) {
     try {
         const auto executable = std::filesystem::absolute(argc > 0 ? argv[0] : "abyss");
+        if(argc > 1 && std::string(argv[1]) == "--check-assets") {
+            for(const auto* name : {"ocean.vert.spv", "ocean.frag.spv"}) {
+                const auto file = executable.parent_path() / name;
+                if(!std::filesystem::is_regular_file(file) || std::filesystem::file_size(file) < 20) {
+                    std::cerr << "Missing or invalid shader: " << file << '\\n';
+                    return 2;
+                }
+            }
+            std::cout << "ABYSS shader assets OK\\n";
+            return 0;
+        }
         abyss::Engine engine(executable.parent_path());
         engine.run();
     }
