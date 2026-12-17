@@ -120,27 +120,19 @@ class VulkanPresenter {
  void updateOcean(double t){
   auto mesh=buildOceanMesh(ocean_.evaluate(t));if(!mesh)throw std::runtime_error("Invalid frame mesh");
   upload(vertexMemory_,mesh->vertices.data(),mesh->vertices.size()*sizeof(OceanVertex));
-  // Perspective camera near sea level, looking toward the horizon.
-  // Column-major Vulkan projection with Y down in clip space and Z in [0,1].
+  // Low perspective camera looking along +Z, pitched slightly down.
+  // Vulkan NDC: +Y up, depth 0..1. Column-major P*V.
   Camera camera{};
   const float aspect=float(extent_.width)/float(extent_.height);
   const float f=1.0f/std::tan(55.0f*3.14159265f/360.0f);
-  // View basis: right +X, up (0,0.28,-0.96), forward (0,-0.96,-0.28).
-  // Camera position 3.5m above the ocean, looking mostly across +Z.
-  const float pitch=0.13f,cp=std::cos(pitch),sp=std::sin(pitch);
+  const float pitch=0.075f,cp=std::cos(pitch),sp=std::sin(pitch);
   const float nearPlane=0.1f,farPlane=5000.0f;
-  const float zscale=farPlane/(farPlane-nearPlane);
-  // P*V with Vulkan depth, y-flip, and forward +Z in camera coordinates.
+  const float q=farPlane/(farPlane-nearPlane),height=3.5f;
   camera.vp[0]=f/aspect;
-  camera.vp[5]=f*sp;
-  camera.vp[9]=-f*cp;
-  camera.vp[6]=zscale*cp;
-  camera.vp[10]=zscale*sp;
-  camera.vp[14]=-zscale*sp*3.5f-zscale*nearPlane;
-  camera.vp[7]=cp;
-  camera.vp[11]=sp;
-  camera.vp[15]=-sp*3.5f;
-  camera.eye[0]=0;camera.eye[1]=3.5f;camera.eye[2]=0;camera.eye[3]=1;
+  camera.vp[5]=-f*cp;camera.vp[9]=-f*sp;camera.vp[13]=f*cp*height;
+  camera.vp[6]=-q*sp;camera.vp[10]=q*cp;camera.vp[14]=q*sp*height-q*nearPlane;
+  camera.vp[7]=-sp;camera.vp[11]=cp;camera.vp[15]=sp*height;
+  camera.eye[0]=0;camera.eye[1]=height;camera.eye[2]=0;camera.eye[3]=1;
   camera.sun[0]=.25f;camera.sun[1]=.9f;camera.sun[2]=.34f;
   upload(uniformMemory_,&camera,sizeof(camera));
  }
@@ -258,7 +250,7 @@ public:
   VkDeviceSize offset=0;vkCmdBindVertexBuffers(cmd_,0,1,&vertexBuffer_,&offset);
   vkCmdBindIndexBuffer(cmd_,indexBuffer_,0,VK_INDEX_TYPE_UINT32);
   vkCmdBindDescriptorSets(cmd_,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout_,0,1,&descriptorSet_,0,nullptr);
-  vkCmdDrawIndexed(cmd_,indexCount_,1,0,0,0);
+  vkCmdDrawIndexed(cmd_,indexCount_,225,0,0,0);
   vkCmdEndRendering(cmd_);
   barrier.oldLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
   barrier.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;barrier.dstAccessMask=0;
