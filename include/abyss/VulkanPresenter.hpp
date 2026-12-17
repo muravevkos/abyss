@@ -36,6 +36,10 @@ class VulkanPresenter {
  VkFence fence_{};
  VkPipelineLayout pipelineLayout_{};
  VkPipeline pipeline_{};
+ VkImage depthImage_{};
+ VkDeviceMemory depthMemory_{};
+ VkImageView depthView_{};
+ VkFormat depthFormat_=VK_FORMAT_D32_SFLOAT;
  VkBuffer vertexBuffer_{},indexBuffer_{},uniformBuffer_{};
  VkDeviceMemory vertexMemory_{},indexMemory_{},uniformMemory_{};
  VkDescriptorSetLayout descriptorLayout_{};
@@ -72,6 +76,36 @@ class VulkanPresenter {
   if(!file||words.front()!=0x07230203)throw std::runtime_error("Invalid SPIR-V shader");
   return words;
  }
+ void destroyDepth(){
+  if(depthView_)vkDestroyImageView(device_,depthView_,nullptr);
+  if(depthImage_)vkDestroyImage(device_,depthImage_,nullptr);
+  if(depthMemory_)vkFreeMemory(device_,depthMemory_,nullptr);
+  depthView_=VK_NULL_HANDLE;depthImage_=VK_NULL_HANDLE;depthMemory_=VK_NULL_HANDLE;
+ }
+ void createDepth(){
+  destroyDepth();
+  VkFormatProperties properties{};
+  vkGetPhysicalDeviceFormatProperties(physical_,depthFormat_,&properties);
+  if(!(properties.optimalTilingFeatures&VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
+   throw std::runtime_error("D32 depth attachment unsupported");
+  VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  ci.imageType=VK_IMAGE_TYPE_2D;ci.format=depthFormat_;
+  ci.extent={extent_.width,extent_.height,1};ci.mipLevels=1;ci.arrayLayers=1;
+  ci.samples=VK_SAMPLE_COUNT_1_BIT;ci.tiling=VK_IMAGE_TILING_OPTIMAL;
+  ci.usage=VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+  ci.sharingMode=VK_SHARING_MODE_EXCLUSIVE;ci.initialLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+  check(vkCreateImage(device_,&ci,nullptr,&depthImage_),"create depth image");
+  VkMemoryRequirements req{};vkGetImageMemoryRequirements(device_,depthImage_,&req);
+  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  ai.allocationSize=req.size;ai.memoryTypeIndex=memoryType(req.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  check(vkAllocateMemory(device_,&ai,nullptr,&depthMemory_),"allocate depth memory");
+  check(vkBindImageMemory(device_,depthImage_,depthMemory_,0),"bind depth memory");
+  VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  view.image=depthImage_;view.viewType=VK_IMAGE_VIEW_TYPE_2D;view.format=depthFormat_;
+  view.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
+  view.subresourceRange.levelCount=1;view.subresourceRange.layerCount=1;
+  check(vkCreateImageView(device_,&view,nullptr,&depthView_),"create depth view");
+ }
  void createPipeline(){
   VkDescriptorSetLayoutBinding binding{};binding.binding=0;binding.descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   binding.descriptorCount=1;binding.stageFlags=VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -96,10 +130,12 @@ class VulkanPresenter {
   VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
   VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=0xf;
   VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};cb.attachmentCount=1;cb.pAttachments=&blend;
+  VkPipelineDepthStencilStateCreateInfo depthState{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  depthState.depthTestEnable=VK_TRUE;depthState.depthWriteEnable=VK_TRUE;depthState.depthCompareOp=VK_COMPARE_OP_LESS;
   VkDynamicState states[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
   VkPipelineDynamicStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};ds.dynamicStateCount=2;ds.pDynamicStates=states;
-  VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};rendering.colorAttachmentCount=1;rendering.pColorAttachmentFormats=&format_;
-  VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};gp.pNext=&rendering;gp.stageCount=2;gp.pStages=stages;gp.pVertexInputState=&vi;gp.pInputAssemblyState=&ia;gp.pViewportState=&vp;gp.pRasterizationState=&rs;gp.pMultisampleState=&ms;gp.pColorBlendState=&cb;gp.pDynamicState=&ds;gp.layout=pipelineLayout_;
+  VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};rendering.colorAttachmentCount=1;rendering.pColorAttachmentFormats=&format_;rendering.depthAttachmentFormat=depthFormat_;
+  VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};gp.pNext=&rendering;gp.stageCount=2;gp.pStages=stages;gp.pVertexInputState=&vi;gp.pInputAssemblyState=&ia;gp.pViewportState=&vp;gp.pRasterizationState=&rs;gp.pMultisampleState=&ms;gp.pColorBlendState=&cb;gp.pDepthStencilState=&depthState;gp.pDynamicState=&ds;gp.layout=pipelineLayout_;
   auto status=vkCreateGraphicsPipelines(device_,VK_NULL_HANDLE,1,&gp,nullptr,&pipeline_);
   vkDestroyShaderModule(device_,fs,nullptr);vkDestroyShaderModule(device_,vs,nullptr);
   check(status,"graphics pipeline");
@@ -198,6 +234,7 @@ class VulkanPresenter {
   check(vkDeviceWaitIdle(device_),"wait device idle");
   const auto previousFormat=format_;
   createSwapchain();
+  createDepth();
   if(previousFormat!=format_)throw std::runtime_error("swapchain format changed: graphics pipeline recreation required");
  }
 public:
@@ -205,6 +242,7 @@ public:
   physical_(physical),device_(device),surface_(surface),queue_(queue),family_(family),window_(window),shaderDirectory_(std::move(shaderDirectory)){
   try{
    createSwapchain();
+   createDepth();
    VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
    pc.queueFamilyIndex=family_;pc.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
    check(vkCreateCommandPool(device_,&pc,nullptr,&pool_),"command pool");
@@ -256,6 +294,24 @@ public:
   // Image views are managed alongside swapchain images.
   attachment.imageView=views_[index];attachment.loadOp=VK_ATTACHMENT_LOAD_OP_LOAD;attachment.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
   VkRenderingInfo rendering{VK_STRUCTURE_TYPE_RENDERING_INFO};rendering.renderArea.extent=extent_;rendering.layerCount=1;rendering.colorAttachmentCount=1;rendering.pColorAttachments=&attachment;
+  VkImageMemoryBarrier depthBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+  depthBarrier.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+  depthBarrier.newLayout=VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+  depthBarrier.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+  depthBarrier.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+  depthBarrier.image=depthImage_;
+  depthBarrier.subresourceRange.aspectMask=VK_IMAGE_ASPECT_DEPTH_BIT;
+  depthBarrier.subresourceRange.levelCount=1;depthBarrier.subresourceRange.layerCount=1;
+  depthBarrier.dstAccessMask=VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  vkCmdPipelineBarrier(cmd_,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+   VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,0,0,nullptr,0,nullptr,1,&depthBarrier);
+  VkRenderingAttachmentInfo depthAttachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+  depthAttachment.imageView=depthView_;
+  depthAttachment.imageLayout=VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+  depthAttachment.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
+  depthAttachment.storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  depthAttachment.clearValue.depthStencil={1.f,0};
+  rendering.pDepthAttachment=&depthAttachment;
   vkCmdBeginRendering(cmd_,&rendering);
   VkViewport viewport{0,0,float(extent_.width),float(extent_.height),0,1};vkCmdSetViewport(cmd_,0,1,&viewport);
   VkRect2D scissor{{0,0},extent_};vkCmdSetScissor(cmd_,0,1,&scissor);
@@ -287,6 +343,7 @@ public:
  }
 private:
  void cleanup(){
+  destroyDepth();
   if(pipeline_)vkDestroyPipeline(device_,pipeline_,nullptr);
   if(pipelineLayout_)vkDestroyPipelineLayout(device_,pipelineLayout_,nullptr);
   if(descriptorPool_)vkDestroyDescriptorPool(device_,descriptorPool_,nullptr);
