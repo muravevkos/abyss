@@ -3,6 +3,7 @@
 #include <GLFW/glfw3.h>
 #include "abyss/FftOcean.hpp"
 #include "abyss/OceanMesh.hpp"
+#include "abyss/FlyCamera.hpp"
 #include <cstring>
 #include <fstream>
 #include <filesystem>
@@ -117,22 +118,34 @@ class VulkanPresenter {
   makeBuffer(mesh->indices.size()*sizeof(uint32_t),VK_BUFFER_USAGE_INDEX_BUFFER_BIT,indexBuffer_,indexMemory_);
   upload(indexMemory_,mesh->indices.data(),mesh->indices.size()*sizeof(uint32_t));
  }
- void updateOcean(double t){
+ void updateOcean(double t,const FlyCamera& fly){
   auto mesh=buildOceanMesh(ocean_.evaluate(t));if(!mesh)throw std::runtime_error("Invalid frame mesh");
   upload(vertexMemory_,mesh->vertices.data(),mesh->vertices.size()*sizeof(OceanVertex));
-  // Low perspective camera looking along +Z, pitched slightly down.
-  // Vulkan NDC: +Y up, depth 0..1. Column-major P*V.
+  // FPS camera: right/up/forward basis, Vulkan depth 0..1, column-major P*V.
   Camera camera{};
+  const auto& eye=fly.position();
+  const float cy=std::cos(fly.yaw()),sy=std::sin(fly.yaw());
+  const float cp=std::cos(fly.pitch()),sp=std::sin(fly.pitch());
+  const std::array<float,3> right{cy,0.f,-sy};
+  const std::array<float,3> up{-sy*sp,cp,-cy*sp};
+  const std::array<float,3> forward{sy*cp,sp,cy*cp};
   const float aspect=float(extent_.width)/float(extent_.height);
-  const float f=1.0f/std::tan(55.0f*3.14159265f/360.0f);
-  const float pitch=0.075f,cp=std::cos(pitch),sp=std::sin(pitch);
-  const float nearPlane=0.1f,farPlane=5000.0f;
-  const float q=farPlane/(farPlane-nearPlane),height=3.5f;
-  camera.vp[0]=f/aspect;
-  camera.vp[5]=-f*cp;camera.vp[9]=-f*sp;camera.vp[13]=f*cp*height;
-  camera.vp[6]=-q*sp;camera.vp[10]=q*cp;camera.vp[14]=q*sp*height-q*nearPlane;
-  camera.vp[7]=-sp;camera.vp[11]=cp;camera.vp[15]=sp*height;
-  camera.eye[0]=0;camera.eye[1]=height;camera.eye[2]=0;camera.eye[3]=1;
+  const float f=1.0f/std::tan(60.f*3.14159265f/360.f);
+  const float nearPlane=.1f,farPlane=5000.f,q=farPlane/(farPlane-nearPlane);
+  for(int axis=0;axis<3;++axis) {
+   camera.vp[axis*4+0]=f/aspect*right[axis];
+   camera.vp[axis*4+1]=-f*up[axis];
+   camera.vp[axis*4+2]=q*forward[axis];
+   camera.vp[axis*4+3]=forward[axis];
+  }
+  auto dotEye=[&](const std::array<float,3>& v) {
+   return v[0]*eye[0]+v[1]*eye[1]+v[2]*eye[2];
+  };
+  camera.vp[12]=-f/aspect*dotEye(right);
+  camera.vp[13]=f*dotEye(up);
+  camera.vp[14]=-q*dotEye(forward)-q*nearPlane;
+  camera.vp[15]=-dotEye(forward);
+  camera.eye[0]=eye[0];camera.eye[1]=eye[1];camera.eye[2]=eye[2];camera.eye[3]=1;
   camera.sun[0]=.25f;camera.sun[1]=.9f;camera.sun[2]=.34f;
   upload(uniformMemory_,&camera,sizeof(camera));
  }
@@ -209,7 +222,7 @@ public:
  VulkanPresenter(const VulkanPresenter&)=delete;
  VulkanPresenter& operator=(const VulkanPresenter&)=delete;
  ~VulkanPresenter(){if(device_)vkDeviceWaitIdle(device_);cleanup();}
- void draw(double seconds){
+ void draw(double seconds,const FlyCamera& camera){
   int w=0,h=0;glfwGetFramebufferSize(window_,&w,&h);
   if(w==0||h==0)return;
   check(vkWaitForFences(device_,1,&fence_,VK_TRUE,UINT64_MAX),"wait frame fence");
@@ -217,7 +230,7 @@ public:
   auto result=vkAcquireNextImageKHR(device_,swapchain_,UINT64_MAX,acquired_,VK_NULL_HANDLE,&index);
   if(result==VK_ERROR_OUT_OF_DATE_KHR){recreate();return;}
   if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)check(result,"acquire image");
-  updateOcean(seconds);
+  updateOcean(seconds,camera);
   check(vkResetFences(device_,1,&fence_),"reset frame fence");
   check(vkResetCommandBuffer(cmd_,0),"reset command buffer");
   VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
