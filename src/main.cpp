@@ -1,4 +1,5 @@
 #include "abyss/Ocean.hpp"
+#include "abyss/VulkanPresenter.hpp"
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <vulkan/vulkan.h>
@@ -28,7 +29,11 @@ public:
         Ocean ocean;
         const auto initial = ocean.sample(0.0, 0.0, glfwGetTime());
         std::cout << "Ocean physics active | origin height: " << initial.position.y << " m\n";
-        while (!glfwWindowShouldClose(window_)) glfwPollEvents();
+        VulkanPresenter presenter(gpu_, device_, surface_, graphics_, queueFamily_, window_);
+        while (!glfwWindowShouldClose(window_)) {
+            glfwPollEvents();
+            presenter.draw(glfwGetTime());
+        }
     }
 private:
     void init() {
