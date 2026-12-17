@@ -55,5 +55,5 @@ void main() {
     color=mix(color,atmosphere(vec3(0.0,0.0,1.0),sun),haze);
     // Tonemap HDR highlights into the LDR swapchain.
     color=color/(1.0+color);
-    outColor=vec4(pow(max(color,vec3(0.0)),vec3(1.0/2.2)),1.0);
+    outColor=vec4(max(color,vec3(0.0)),1.0);
 }
