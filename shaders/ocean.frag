@@ -8,8 +8,17 @@ layout(set=0,binding=0) uniform Camera {
     vec4 sunDirection;
 } camera;
 layout(location=0) out vec4 outColor;
+// Two world-space, incommensurate ripples avoid identical specular details per FFT tile.
+vec2 microSlope(vec2 p) {
+    vec2 a=normalize(vec2(0.82,0.57));
+    vec2 b=normalize(vec2(-0.43,0.90));
+    float phaseA=dot(p,a)*2.71;
+    float phaseB=dot(p,b)*4.13;
+    return a*(0.027*cos(phaseA))+b*(0.016*cos(phaseB));
+}
 void main(){
-    vec3 n=normalize(worldNormal);
+    vec2 slope=microSlope(worldPosition.xz);
+    vec3 n=normalize(worldNormal+vec3(-slope.x,0.0,-slope.y));
     vec3 viewDir=normalize(camera.cameraPosition.xyz-worldPosition);
     vec3 lightDir=normalize(camera.sunDirection.xyz);
     float ndv=clamp(dot(n,viewDir),0.0,1.0);
