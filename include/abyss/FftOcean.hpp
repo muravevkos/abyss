@@ -16,6 +16,15 @@ class FftOcean {
 public:
  using Complex=std::complex<double>;
  struct Frame {std::size_t resolution{};double domainMeters{};std::vector<double> height,slopeX,slopeZ;};
+ struct Normal {double x{},y{},z{};};
+ static Normal normalAt(const Frame& frame,std::size_t x,std::size_t z) noexcept {
+  if(x>=frame.resolution||z>=frame.resolution||frame.slopeX.size()!=frame.resolution*frame.resolution||frame.slopeZ.size()!=frame.slopeX.size())return {0,1,0};
+  const auto i=z*frame.resolution+x;
+  const double sx=frame.slopeX[i],sz=frame.slopeZ[i];
+  const double inv=1.0/std::sqrt(1.0+sx*sx+sz*sz);
+  return {-sx*inv,inv,-sz*inv};
+ }
+
 private:
  FftOceanConfig cfg_{};
  std::vector<Complex> initial_;
@@ -86,7 +95,7 @@ public:
    auto mx=(n-x)%n,mz=(n-z)%n,a=z*n+x,b=mz*n+mx;
    if(a>b)continue;
    auto variance=out.spectrum(out.k(x),out.k(z))*dk*dk;
-   if(a==b)out.initial_[a]=Complex(std::sqrt(variance)*(uniform(state)<.5?-1:1),0);
+   if(a==b)out.initial_[a]=Complex(0,0); // DC/Nyquist self-conjugate bins excluded to preserve constant spectral energy.
    else{
     auto value=std::polar(std::sqrt(variance),2*pi*uniform(state));
     out.initial_[a]=value;out.initial_[b]=std::conj(value);
@@ -104,7 +113,7 @@ public:
    if(a>b)continue;
    auto omega=std::sqrt(g*std::hypot(k(x),k(z)));
    auto evolved=initial_[a]*std::polar(1.0,-omega*t);
-   result[a]=a==b?Complex(evolved.real(),0):evolved;
+   result[a]=a==b?Complex(0,0):evolved;
    if(a!=b)result[b]=std::conj(evolved);
   }
   return result;
