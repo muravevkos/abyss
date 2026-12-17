@@ -13,7 +13,7 @@ layout(location=2) out vec2 uv;
 void main(){
     int tileX=gl_InstanceIndex % 15 - 7;
     int tileZ=gl_InstanceIndex / 15 - 7;
-    worldPosition=inPosition+vec3(float(tileX)*256.0,0.0,float(tileZ)*256.0);
+    // Keep the 15x15 patch grid centered on the moving camera.\n    vec2 center=floor(camera.cameraPosition.xz/256.0)*256.0;\n    worldPosition=inPosition+vec3(center.x+float(tileX)*256.0,0.0,center.y+float(tileZ)*256.0);
     worldNormal=normalize(inNormal);
     uv=inUv;
     gl_Position=camera.viewProjection*vec4(worldPosition,1.0);
