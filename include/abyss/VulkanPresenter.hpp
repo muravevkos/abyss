@@ -131,8 +131,10 @@ public:
   present.waitSemaphoreCount=1;present.pWaitSemaphores=&rendered_;
   present.swapchainCount=1;present.pSwapchains=&swapchain_;present.pImageIndices=&index;
   result=vkQueuePresentKHR(queue_,&present);
-  if(result==VK_ERROR_OUT_OF_DATE_KHR||result==VK_SUBOPTIMAL_KHR||glfwGetFramebufferSize==nullptr){recreate();return;}
+  if(result==VK_ERROR_OUT_OF_DATE_KHR||result==VK_SUBOPTIMAL_KHR){recreate();return;}
   check(result,"queue present");
+  // Single-frame synchronization: ensure presentation has consumed rendered_ before reuse.
+  check(vkQueueWaitIdle(queue_),"wait present queue");
  }
 private:
  void cleanup(){
