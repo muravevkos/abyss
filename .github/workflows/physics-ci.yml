@@ -34,3 +34,33 @@ jobs:
         run: cmake -S . -B build-vulkan -DABYSS_BUILD_APP=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
       - name: Build Vulkan executable and compile shaders
         run: cmake --build build-vulkan --parallel 2
+
+  windows-release:
+    name: Windows x64 Release EXE
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk@v1
+        with:
+          vulkan_version: '1.3.290.0'
+          install_runtime: true
+          cache: true
+      - name: Configure Release
+        run: cmake -S . -B build-release -A x64 -DABYSS_BUILD_APP=ON -DBUILD_TESTING=OFF
+      - name: Build Release
+        run: cmake --build build-release --config Release --parallel 2
+      - name: Stage distributable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build-release/Release/abyss.exe dist/ABYSS.exe
+          Copy-Item build-release/Release/abyss_preview.exe dist/abyss_preview.exe
+          Copy-Item build-release/ocean.vert.spv dist/ocean.vert.spv
+          Copy-Item build-release/ocean.frag.spv dist/ocean.frag.spv
+      - name: Upload Release EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: ABYSS-Windows-x64-Release
+          path: dist/
+          if-no-files-found: error
