@@ -4,6 +4,7 @@
 #include "abyss/FftOcean.hpp"
 #include "abyss/OceanMesh.hpp"
 #include "abyss/FlyCamera.hpp"
+#include "abyss/SceneMesh.hpp"
 #include <cstring>
 #include <fstream>
 #include <filesystem>
@@ -36,6 +37,10 @@ class VulkanPresenter {
  VkFence fence_{};
  VkPipelineLayout pipelineLayout_{};
  VkPipeline pipeline_{};
+ VkPipeline scenePipeline_{};
+ VkBuffer sceneVertexBuffer_{},sceneIndexBuffer_{};
+ VkDeviceMemory sceneVertexMemory_{},sceneIndexMemory_{};
+ uint32_t sceneIndexCount_{};
  VkImage depthImage_{};
  VkDeviceMemory depthMemory_{};
  VkImageView depthView_{};
@@ -113,7 +118,8 @@ class VulkanPresenter {
   check(vkCreateDescriptorSetLayout(device_,&dl,nullptr,&descriptorLayout_),"descriptor layout");
   VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pl.setLayoutCount=1;pl.pSetLayouts=&descriptorLayout_;
   check(vkCreatePipelineLayout(device_,&pl,nullptr,&pipelineLayout_),"pipeline layout");
-  auto vert=readSpirv((shaderDirectory_/"ocean.vert.spv").string()),frag=readSpirv((shaderDirectory_/"ocean.frag.spv").string());
+  auto makeGraphicsPipeline=[&](const char* vertexName,const char* fragmentName,VkPipeline& destination){
+  auto vert=readSpirv((shaderDirectory_/vertexName).string()),frag=readSpirv((shaderDirectory_/fragmentName).string());
   VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
   VkShaderModule vs{},fs{};
   sm.codeSize=vert.size()*4;sm.pCode=vert.data();check(vkCreateShaderModule(device_,&sm,nullptr,&vs),"vertex module");
@@ -136,9 +142,12 @@ class VulkanPresenter {
   VkPipelineDynamicStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};ds.dynamicStateCount=2;ds.pDynamicStates=states;
   VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};rendering.colorAttachmentCount=1;rendering.pColorAttachmentFormats=&format_;rendering.depthAttachmentFormat=depthFormat_;
   VkGraphicsPipelineCreateInfo gp{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};gp.pNext=&rendering;gp.stageCount=2;gp.pStages=stages;gp.pVertexInputState=&vi;gp.pInputAssemblyState=&ia;gp.pViewportState=&vp;gp.pRasterizationState=&rs;gp.pMultisampleState=&ms;gp.pColorBlendState=&cb;gp.pDepthStencilState=&depthState;gp.pDynamicState=&ds;gp.layout=pipelineLayout_;
-  auto status=vkCreateGraphicsPipelines(device_,VK_NULL_HANDLE,1,&gp,nullptr,&pipeline_);
+  auto status=vkCreateGraphicsPipelines(device_,VK_NULL_HANDLE,1,&gp,nullptr,&destination);
   vkDestroyShaderModule(device_,fs,nullptr);vkDestroyShaderModule(device_,vs,nullptr);
   check(status,"graphics pipeline");
+  };
+  makeGraphicsPipeline("ocean.vert.spv","ocean.frag.spv",pipeline_);
+  makeGraphicsPipeline("scene.vert.spv","scene.frag.spv",scenePipeline_);
   VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1};
   VkDescriptorPoolCreateInfo pc{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};pc.maxSets=1;pc.poolSizeCount=1;pc.pPoolSizes=&ps;
   check(vkCreateDescriptorPool(device_,&pc,nullptr,&descriptorPool_),"descriptor pool");
@@ -153,6 +162,27 @@ class VulkanPresenter {
   makeBuffer(mesh->vertices.size()*sizeof(OceanVertex),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,vertexBuffer_,vertexMemory_);
   makeBuffer(mesh->indices.size()*sizeof(uint32_t),VK_BUFFER_USAGE_INDEX_BUFFER_BIT,indexBuffer_,indexMemory_);
   upload(indexMemory_,mesh->indices.data(),mesh->indices.size()*sizeof(uint32_t));
+  // First tangible world objects: a tall landmark and a low vessel proxy.
+  // Mesh positions are fixed in world coordinates, independent of the camera.
+  SceneMesh scene;
+  auto cube=makeBox(1.f,1.f,1.f);
+  Transform tower{};
+  tower.position={-20.0,12.0,110.0};
+  tower.scale={12.0,24.0,12.0};
+  appendTransformed(scene,cube,tower);
+  Transform vessel{};
+  vessel.position={45.0,1.5,120.0};
+  vessel.scale={20.0,3.0,45.0};
+  appendTransformed(scene,cube,vessel);
+  Transform mast{};
+  mast.position={45.0,15.0,120.0};
+  mast.scale={1.5,27.0,1.5};
+  appendTransformed(scene,cube,mast);
+  sceneIndexCount_=uint32_t(scene.indices.size());
+  makeBuffer(scene.vertices.size()*sizeof(SceneVertex),VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,sceneVertexBuffer_,sceneVertexMemory_);
+  makeBuffer(scene.indices.size()*sizeof(uint32_t),VK_BUFFER_USAGE_INDEX_BUFFER_BIT,sceneIndexBuffer_,sceneIndexMemory_);
+  upload(sceneVertexMemory_,scene.vertices.data(),scene.vertices.size()*sizeof(SceneVertex));
+  upload(sceneIndexMemory_,scene.indices.data(),scene.indices.size()*sizeof(uint32_t));
  }
  void updateOcean(double t,const FlyCamera& fly){
   auto mesh=buildOceanMesh(ocean_.evaluate(t));if(!mesh)throw std::runtime_error("Invalid frame mesh");
@@ -320,6 +350,10 @@ public:
   vkCmdBindIndexBuffer(cmd_,indexBuffer_,0,VK_INDEX_TYPE_UINT32);
   vkCmdBindDescriptorSets(cmd_,VK_PIPELINE_BIND_POINT_GRAPHICS,pipelineLayout_,0,1,&descriptorSet_,0,nullptr);
   vkCmdDrawIndexed(cmd_,indexCount_,225,0,0,0);
+  vkCmdBindPipeline(cmd_,VK_PIPELINE_BIND_POINT_GRAPHICS,scenePipeline_);
+  vkCmdBindVertexBuffers(cmd_,0,1,&sceneVertexBuffer_,&offset);
+  vkCmdBindIndexBuffer(cmd_,sceneIndexBuffer_,0,VK_INDEX_TYPE_UINT32);
+  vkCmdDrawIndexed(cmd_,sceneIndexCount_,1,0,0,0);
   vkCmdEndRendering(cmd_);
   barrier.oldLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;barrier.newLayout=VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
   barrier.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;barrier.dstAccessMask=0;
@@ -345,6 +379,11 @@ private:
  void cleanup(){
   destroyDepth();
   if(pipeline_)vkDestroyPipeline(device_,pipeline_,nullptr);
+  if(scenePipeline_)vkDestroyPipeline(device_,scenePipeline_,nullptr);
+  if(sceneVertexBuffer_)vkDestroyBuffer(device_,sceneVertexBuffer_,nullptr);
+  if(sceneIndexBuffer_)vkDestroyBuffer(device_,sceneIndexBuffer_,nullptr);
+  if(sceneVertexMemory_)vkFreeMemory(device_,sceneVertexMemory_,nullptr);
+  if(sceneIndexMemory_)vkFreeMemory(device_,sceneIndexMemory_,nullptr);
   if(pipelineLayout_)vkDestroyPipelineLayout(device_,pipelineLayout_,nullptr);
   if(descriptorPool_)vkDestroyDescriptorPool(device_,descriptorPool_,nullptr);
   if(descriptorLayout_)vkDestroyDescriptorSetLayout(device_,descriptorLayout_,nullptr);
