@@ -8,6 +8,7 @@
 #include <vector>
 #include <cstring>
 #include <cstdint>
+#include <filesystem>
 
 namespace abyss {
 class Engine {
@@ -18,7 +19,9 @@ class Engine {
     VkDevice device_ = VK_NULL_HANDLE;
     VkQueue graphics_ = VK_NULL_HANDLE;
     uint32_t queueFamily_ = UINT32_MAX;
+    std::filesystem::path shaderDirectory_;
 public:
+    explicit Engine(std::filesystem::path shaderDirectory) : shaderDirectory_(std::move(shaderDirectory)) {}
     ~Engine() { shutdown(); }
     void run() {
         init();
@@ -29,7 +32,7 @@ public:
         Ocean ocean;
         const auto initial = ocean.sample(0.0, 0.0, glfwGetTime());
         std::cout << "Ocean physics active | origin height: " << initial.position.y << " m\n";
-        VulkanPresenter presenter(gpu_, device_, surface_, graphics_, queueFamily_, window_);
+        VulkanPresenter presenter(gpu_, device_, surface_, graphics_, queueFamily_, window_, shaderDirectory_);
         while (!glfwWindowShouldClose(window_)) {
             glfwPollEvents();
             presenter.draw(glfwGetTime());
@@ -105,7 +108,11 @@ private:
     }
 };
 }
-int main() {
-    try { abyss::Engine engine; engine.run(); }
+int main(int argc, char** argv) {
+    try {
+        const auto executable = std::filesystem::absolute(argc > 0 ? argv[0] : "abyss");
+        abyss::Engine engine(executable.parent_path());
+        engine.run();
+    }
     catch (const std::exception& e) { std::cerr << "ABYSS error: " << e.what() << '\n'; return 1; }
 }
