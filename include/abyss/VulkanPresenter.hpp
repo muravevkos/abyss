@@ -5,6 +5,7 @@
 #include "abyss/OceanMesh.hpp"
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <string>
 #include <algorithm>
 #include <array>
@@ -13,8 +14,7 @@
 #include <stdexcept>
 #include <vector>
 namespace abyss {
-// Minimal Vulkan 1.3 swapchain renderer: acquire, transition, clear, present.
-// This proves real GPU submission and presentation, but DOES NOT draw the ocean mesh.
+// Vulkan 1.3 dynamic-rendering ocean presenter with CPU FFT mesh uploads.
 class VulkanPresenter {
  VkPhysicalDevice physical_{};
  VkDevice device_{};
@@ -22,6 +22,7 @@ class VulkanPresenter {
  VkQueue queue_{};
  uint32_t family_{};
  GLFWwindow* window_{};
+ std::filesystem::path shaderDirectory_;
  VkSwapchainKHR swapchain_{};
  VkFormat format_{};
  VkExtent2D extent_{};
@@ -77,7 +78,7 @@ class VulkanPresenter {
   check(vkCreateDescriptorSetLayout(device_,&dl,nullptr,&descriptorLayout_),"descriptor layout");
   VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};pl.setLayoutCount=1;pl.pSetLayouts=&descriptorLayout_;
   check(vkCreatePipelineLayout(device_,&pl,nullptr,&pipelineLayout_),"pipeline layout");
-  auto vert=readSpirv("ocean.vert.spv"),frag=readSpirv("ocean.frag.spv");
+  auto vert=readSpirv((shaderDirectory_/"ocean.vert.spv").string()),frag=readSpirv((shaderDirectory_/"ocean.frag.spv").string());
   VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
   VkShaderModule vs{},fs{};
   sm.codeSize=vert.size()*4;sm.pCode=vert.data();check(vkCreateShaderModule(device_,&sm,nullptr,&vs),"vertex module");
@@ -181,8 +182,8 @@ class VulkanPresenter {
   if(previousFormat!=format_)throw std::runtime_error("swapchain format changed: graphics pipeline recreation required");
  }
 public:
- VulkanPresenter(VkPhysicalDevice physical,VkDevice device,VkSurfaceKHR surface,VkQueue queue,uint32_t family,GLFWwindow* window):
-  physical_(physical),device_(device),surface_(surface),queue_(queue),family_(family),window_(window){
+ VulkanPresenter(VkPhysicalDevice physical,VkDevice device,VkSurfaceKHR surface,VkQueue queue,uint32_t family,GLFWwindow* window,std::filesystem::path shaderDirectory):
+  physical_(physical),device_(device),surface_(surface),queue_(queue),family_(family),window_(window),shaderDirectory_(std::move(shaderDirectory)){
   try{
    createSwapchain();
    VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
