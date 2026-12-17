@@ -125,7 +125,8 @@ public:
  Frame evaluate(double t)const{
   Frame out{cfg_.resolution,cfg_.domainMeters,{},{},{}};
   auto h=frequencyField(t);if(h.empty())return out;
-  auto n=cfg_.resolution,dx=h,dz=h;
+  const auto n=cfg_.resolution;
+  auto dx=h,dz=h;
   for(std::size_t z=0;z<n;++z)for(std::size_t x=0;x<n;++x){
    auto i=z*n+x;
    dx[i]=x==n/2?Complex{}:Complex(0,k(x))*h[i];
