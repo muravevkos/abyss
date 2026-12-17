@@ -1,5 +1,6 @@
 #include "abyss/Ocean.hpp"
 #include "abyss/VulkanPresenter.hpp"
+#include "abyss/FlyCamera.hpp"
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
 #include <vulkan/vulkan.h>
@@ -33,9 +34,15 @@ public:
         const auto initial = ocean.sample(0.0, 0.0, glfwGetTime());
         std::cout << "Ocean physics active | origin height: " << initial.position.y << " m\n";
         VulkanPresenter presenter(gpu_, device_, surface_, graphics_, queueFamily_, window_, shaderDirectory_);
+        FlyCamera camera;
+        double previous = glfwGetTime();
+        std::cout << "Controls: right mouse = look, WASD = move, Space/Q = up/down, Shift = sprint, Ctrl = slow, R = reset, Esc = release mouse\\n";
         while (!glfwWindowShouldClose(window_)) {
             glfwPollEvents();
-            presenter.draw(glfwGetTime());
+            const double now = glfwGetTime();
+            camera.update(window_, static_cast<float>(now - previous));
+            previous = now;
+            presenter.draw(now, camera);
         }
     }
 private:
@@ -43,7 +50,7 @@ private:
         if (!glfwInit()) throw std::runtime_error("GLFW initialization failed");
         if (!glfwVulkanSupported()) throw std::runtime_error("Vulkan runtime unavailable");
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-        window_ = glfwCreateWindow(1280, 720, "ABYSS Engine | Vulkan Bootstrap", nullptr, nullptr);
+        window_ = glfwCreateWindow(1280, 720, "ABYSS Engine | Ocean Fly Camera", nullptr, nullptr);
         if (!window_) throw std::runtime_error("Window creation failed");
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = "ABYSS Engine";
